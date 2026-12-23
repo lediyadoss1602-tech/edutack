@@ -1,0 +1,6 @@
+{
+  "name": "EduTrack – Student Attendance and Management System",
+  "description": "College admin dashboard for student records, teacher daily work reports, department management, and department-wise attendance reporting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

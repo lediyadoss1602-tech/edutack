@@ -1,0 +1,234 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "Public Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-navy-950: #0B192C;
+  --color-navy-900: #0F2137;
+  --color-navy-800: #183251;
+  --color-navy-700: #23466E;
+  --color-navy-600: #315D8C;
+  --color-brass-500: #B8862D;
+  --color-brass-400: #D0A049;
+  --color-brass-100: #F7EFE0;
+  --color-canvas: #F3F6FA;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: #F3F6FA;
+    background-image: radial-gradient(circle at 0% 0%, rgba(35, 70, 110, 0.035), transparent 42%),
+      radial-gradient(circle at 100% 0%, rgba(184, 134, 45, 0.035), transparent 36%);
+    color: #142030;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button, a {
+    cursor: pointer;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #23466E;
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.surface-card {
+  background-color: #FFFFFF;
+  border: 1px solid rgba(203, 213, 225, 0.72);
+  border-radius: 1rem;
+  box-shadow: 0 1px 2px rgba(15, 33, 55, 0.03), 0 10px 26px -18px rgba(15, 33, 55, 0.14);
+}
+
+.surface-card-interactive {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.surface-card-interactive:hover {
+  transform: translateY(-2px);
+  border-color: rgba(35, 70, 110, 0.34);
+  box-shadow: 0 4px 10px -2px rgba(15, 33, 55, 0.06), 0 18px 34px -18px rgba(15, 33, 55, 0.22);
+}
+
+.hero-navy {
+  background-color: #0F2137;
+  background-image: radial-gradient(circle at 92% 16%, rgba(208, 160, 73, 0.22), transparent 36%),
+    radial-gradient(circle at 8% 100%, rgba(49, 93, 140, 0.34), transparent 46%),
+    linear-gradient(135deg, #0B1B2E 0%, #10253F 55%, #163354 100%);
+  box-shadow: 0 18px 38px -22px rgba(11, 25, 44, 0.52);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .surface-card-interactive:hover {
+    transform: none;
+  }
+}
+
+/* Smooth modal entry using compositor properties only */
+@keyframes modalFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalScaleIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-fade-in {
+  animation: modalFadeIn 160ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-scale-in {
+  animation: modalScaleIn 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-scale-in {
+    animation: none;
+  }
+}
+
+/* Clean custom scrollbars for wide data tables */
+.table-scroll::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+.table-scroll::-webkit-scrollbar-track {
+  background: #F1F5F9;
+}
+.table-scroll::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 4px;
+}
+.table-scroll::-webkit-scrollbar-thumb:hover {
+  background: #94A3B8;
+}
+
+/* Official A4 Landscape Print Styles */
+@page {
+  size: A4 landscape;
+  margin: 12mm;
+}
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    font-size: 11px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  tbody.print-only {
+    display: table-row-group !important;
+  }
+
+  .print-surface {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    background: #FFFFFF !important;
+  }
+
+  /* When printing a dedicated modal sheet (e.g., individual report or print preview) */
+  body.printing-modal .app-shell {
+    display: none !important;
+  }
+
+  body.printing-modal .print-modal-root {
+    position: static !important;
+    inset: auto !important;
+    background: #FFFFFF !important;
+    padding: 0 !important;
+    display: block !important;
+    overflow: visible !important;
+  }
+
+  body.printing-modal .print-modal-sheet {
+    position: static !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+  }
+
+  .print-table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    page-break-inside: auto;
+  }
+
+  .print-table tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+
+  .print-table th,
+  .print-table td {
+    border: 1px solid #334155 !important;
+    padding: 5px 7px !important;
+    color: #0F172A !important;
+    font-size: 10.5px !important;
+  }
+
+  .print-table thead th {
+    background-color: #EEF2F6 !important;
+    font-weight: 700 !important;
+  }
+
+  .print-signatures {
+    page-break-inside: avoid;
+    margin-top: 32px !important;
+  }
+}
