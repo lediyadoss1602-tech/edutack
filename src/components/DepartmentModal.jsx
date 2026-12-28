@@ -42,17 +42,17 @@ export function DepartmentFormModal({ open, onClose, department = null }) {
     if (error) setError('');
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!form.code.trim() || !form.name.trim()) {
       setError('Department Code and Department Name are required.');
       return;
     }
     const res = department
-      ? updateDepartment(department.id, form)
-      : addDepartment(form);
-    if (!res.ok) {
-      setError(res.error);
+      ? await updateDepartment(department.id, form)
+      : await addDepartment(form);
+    if (!res?.ok) {
+      setError(res?.error || 'Could not save department.');
       return;
     }
     onClose();

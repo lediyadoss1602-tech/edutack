@@ -17,12 +17,16 @@
 }
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
     font-family: var(--font-sans);
-    background-color: #F3F6FA;
-    background-image: radial-gradient(circle at 0% 0%, rgba(35, 70, 110, 0.035), transparent 42%),
-      radial-gradient(circle at 100% 0%, rgba(184, 134, 45, 0.035), transparent 36%);
-    color: #142030;
+    background-color: #F5F7FB;
+    background-image: radial-gradient(circle at 0% 0%, rgba(49, 94, 170, 0.04), transparent 42%),
+      radial-gradient(circle at 100% 0%, rgba(242, 184, 75, 0.045), transparent 36%);
+    color: #172B4D;
   }
 
   h1, h2, h3, h4 {
@@ -230,5 +234,89 @@
   .print-signatures {
     page-break-inside: avoid;
     margin-top: 32px !important;
+  }
+}
+
+/* Dedicated A4 Portrait Print Rules for Student Attendance & Marks Reports */
+/* Named @page leaves Teacher A4 landscape printing completely untouched */
+@page student-a4-portrait {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@media print {
+  body.printing-student {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.printing-student .app-shell,
+  body.printing-student .student-app-shell,
+  body.printing-student .no-print {
+    display: none !important;
+  }
+
+  body.printing-student .student-print-root {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    background: #FFFFFF !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+  }
+
+  body.printing-student .student-print-sheet {
+    page: student-a4-portrait;
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #FFFFFF !important;
+    color: #000000 !important;
+  }
+
+  body.printing-student .student-print-table {
+    width: 100% !important;
+    table-layout: fixed !important;
+    border-collapse: collapse !important;
+    font-size: 11px !important;
+  }
+
+  body.printing-student .student-print-table thead {
+    display: table-header-group !important;
+  }
+
+  body.printing-student .student-print-table tr {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  body.printing-student .student-print-table th,
+  body.printing-student .student-print-table td {
+    border: 1px solid #000000 !important;
+    padding: 6px 8px !important;
+    color: #000000 !important;
+    background: #FFFFFF !important;
+    word-wrap: break-word !important;
+    overflow-wrap: break-word !important;
+  }
+
+  body.printing-student .student-print-table thead th {
+    background: #F1F5F9 !important;
+    font-weight: 700 !important;
+  }
+
+  body.printing-student .student-print-block {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
   }
 }

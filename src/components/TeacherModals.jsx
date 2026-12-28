@@ -280,7 +280,7 @@ export function TeacherFormModal({
     setError('');
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!form.name.trim() || !form.teacherId.trim()) {
       setError('Teacher Name and Teacher ID are required.');
@@ -300,10 +300,10 @@ export function TeacherFormModal({
     };
 
     const result = teacher
-      ? updateTeacher(teacher.id, payload)
-      : addTeacher(payload);
-    if (!result.ok) {
-      setError(result.error);
+      ? await updateTeacher(teacher.id, payload)
+      : await addTeacher(payload);
+    if (!result?.ok) {
+      setError(result?.error || 'Could not save teacher record.');
       return;
     }
     onClose();

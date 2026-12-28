@@ -49,9 +49,9 @@ export function AdminLayout() {
     .map((p) => p[0].toUpperCase())
     .join('') || 'A';
 
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login?role=admin');
   };
 
   const isNavItemActive = (item) => {
@@ -98,12 +98,18 @@ export function AdminLayout() {
               key={item.to}
               to={item.to}
               onClick={() => setSidebarOpen(false)}
-              className={`group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150 whitespace-nowrap ${
+              className={`group relative flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-150 whitespace-nowrap ${
                 active
                   ? 'bg-white/12 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                   : 'text-slate-300/90 hover:bg-white/6 hover:text-white'
               }`}
             >
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-[#E3B866]"
+                />
+              )}
               <Icon
                 className={`h-[18px] w-[18px] shrink-0 transition-colors ${
                   active ? 'text-[#E3B866]' : 'text-slate-400 group-hover:text-slate-200'

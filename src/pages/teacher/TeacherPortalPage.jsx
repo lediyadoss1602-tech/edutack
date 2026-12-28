@@ -13,8 +13,12 @@ import {
   BookOpen,
   Search,
   Send,
+  UserCheck,
+  UserX,
+  AlertTriangle,
 } from 'lucide-react';
 import { CollegeCrest } from '../../components/CollegeCrest.jsx';
+import { CircularProgress } from '../../components/dashboard/CircularProgress.jsx';
 import { useEduTrack } from '../../context/EduTrackContext.jsx';
 import {
   TeacherReportFormModal,
@@ -29,6 +33,7 @@ import { StudentMarksModal } from '../../components/StudentMarksModal.jsx';
 import { ConfirmDialog } from '../../components/ConfirmDialog.jsx';
 import { PrintHeader, PrintSignatures } from '../../components/PrintHeader.jsx';
 import {
+  dedupeStudents,
   formatReadableDate,
   getTodayISO,
   getYearLabel,
@@ -85,7 +90,7 @@ export function TeacherPortalPage() {
 
   const deptStudents = useMemo(
     () =>
-      students
+      dedupeStudents(students)
         .filter((s) => s.department === teacher?.department)
         .sort((a, b) => {
           if (a.year !== b.year) return a.year - b.year;
@@ -94,6 +99,45 @@ export function TeacherPortalPage() {
         }),
     [students, teacher]
   );
+
+  const todayISO = getTodayISO();
+
+  const teacherMetrics = useMemo(() => {
+    const todayMap = attendance[todayISO] || {};
+    let present = 0;
+    let absent = 0;
+    let late = 0;
+    let lowAttendance = 0;
+    let missingMarks = 0;
+
+    deptStudents.forEach((s) => {
+      const st = todayMap[s.id];
+      if (st === 'Present') present += 1;
+      else if (st === 'Late') {
+        late += 1;
+        present += 1;
+      } else if (st === 'Absent') absent += 1;
+
+      const stats = getStudentAttendanceStats(s.id);
+      if (stats.totalWorkingDays > 0 && stats.percentage < 75) lowAttendance += 1;
+      if (!Array.isArray(s.marks) || s.marks.length === 0) missingMarks += 1;
+    });
+
+    const recorded = present + absent;
+    const rate = recorded > 0 ? Math.round((present / recorded) * 1000) / 10 : 0;
+
+    return {
+      total: deptStudents.length,
+      present,
+      absent,
+      late,
+      recorded,
+      rate,
+      lowAttendance,
+      missingMarks,
+      pendingTotal: lowAttendance + missingMarks,
+    };
+  }, [deptStudents, attendance, todayISO, getStudentAttendanceStats]);
 
   const filteredStudents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -144,8 +188,8 @@ export function TeacherPortalPage() {
     });
   };
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/login');
   };
 
@@ -283,6 +327,96 @@ export function TeacherPortalPage() {
                 Add Student
               </button>
             </div>
+          </div>
+        </section>
+
+        {/* Smart Overview Cards for Teacher */}
+        <section
+          aria-label="Department quick overview"
+          className="no-print grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5"
+        >
+          <button
+            type="button"
+            onClick={() => setActiveTab('students')}
+            className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-gradient-to-br from-[#F4F7FB] to-white p-4 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-md"
+          >
+            <div>
+              <div className="text-xs font-medium text-slate-500">My Students</div>
+              <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#0F2137]">
+                {teacherMetrics.total}
+              </div>
+              <div className="text-[11px] text-slate-400">{teacher.department} dept</div>
+            </div>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0F2137] text-[#F0D5A0]">
+              <GraduationCap className="h-5 w-5" />
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('attendance')}
+            className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-[#ECFDF5] to-white p-4 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-md"
+          >
+            <div>
+              <div className="text-xs font-medium text-[#15803D]">Present Today</div>
+              <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#15803D]">
+                {teacherMetrics.present}
+              </div>
+              <div className="text-[11px] text-emerald-700/70">
+                {teacherMetrics.late > 0 ? `Incl. ${teacherMetrics.late} late` : formatReadableDate(todayISO)}
+              </div>
+            </div>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#15803D] text-white">
+              <UserCheck className="h-5 w-5" />
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('attendance')}
+            className="flex items-center justify-between gap-3 rounded-2xl border border-red-200/80 bg-gradient-to-br from-[#FEF2F2] to-white p-4 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-md"
+          >
+            <div>
+              <div className="text-xs font-medium text-[#B91C1C]">Absent Today</div>
+              <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#B91C1C]">
+                {teacherMetrics.absent}
+              </div>
+              <div className="text-[11px] text-red-700/70">
+                {teacherMetrics.recorded === 0 ? 'Not marked yet' : 'Recorded today'}
+              </div>
+            </div>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#B91C1C] text-white">
+              <UserX className="h-5 w-5" />
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('marks')}
+            className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200/80 bg-gradient-to-br from-[#FFFBEB] to-white p-4 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-md"
+          >
+            <div>
+              <div className="text-xs font-medium text-[#9A6E1F]">Pending Items</div>
+              <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#9A6E1F]">
+                {teacherMetrics.pendingTotal}
+              </div>
+              <div className="text-[11px] text-amber-800/75">
+                {teacherMetrics.missingMarks} marks · {teacherMetrics.lowAttendance} &lt;75%
+              </div>
+            </div>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#D0A049] text-[#0B192C]">
+              <AlertTriangle className="h-5 w-5" />
+            </div>
+          </button>
+
+          <div className="flex items-center justify-center rounded-2xl border border-slate-200/80 bg-white p-3 shadow-xs">
+            <CircularProgress
+              percentage={teacherMetrics.rate}
+              hasData={teacherMetrics.recorded > 0}
+              size={84}
+              strokeWidth={8}
+              label="Today"
+            />
           </div>
         </section>
 

@@ -1,52 +1,203 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { getInitialStoreData } from '../data/seedData.js';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { COLLEGE_INFO, INITIAL_DEPARTMENTS } from '../data/seedData.js';
 import { computeStudentAttendance } from '../utils/dateUtils.js';
+import { supabase, isSupabaseConfigured } from '../lib/supabaseClient.js';
 
-const STORAGE_KEY = 'edutrack_store_v2';
-const AUTH_KEY = 'edutrack_auth_v2';
-
+const MAX_ACTIVITIES = 50;
 const EduTrackContext = createContext(null);
 
-function loadStoredData() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      const initial = getInitialStoreData();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
-      return initial;
-    }
-    const parsed = JSON.parse(raw);
-    return {
-      ...getInitialStoreData(),
-      ...parsed,
-    };
-  } catch {
-    return getInitialStoreData();
-  }
+function mapCollegeRow(row) {
+  if (!row) return COLLEGE_INFO;
+  return {
+    id: row.id || 'default',
+    name: row.name || COLLEGE_INFO.name,
+    shortName: row.short_name || COLLEGE_INFO.shortName,
+    affiliation: row.affiliation || '',
+    address: row.address || '',
+    academicYear: row.academic_year || '2026-2027',
+  };
 }
 
-function loadStoredAuth() {
-  try {
-    const raw = localStorage.getItem(AUTH_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw);
-  } catch {
-    return null;
+function mapDeptRow(row) {
+  return {
+    id: row.id,
+    code: row.code,
+    name: row.name,
+    hod: row.hod || '',
+    block: row.block || '',
+    established: Number(row.established) || 2000,
+    intake: Number(row.intake) || 60,
+    email: row.email || '',
+    description: row.description || '',
+  };
+}
+
+function mapAdminRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    userId: row.user_id,
+    name: row.name,
+    email: row.email,
+    designation: row.designation || 'Administrator',
+    phone: row.phone || '',
+    office: row.office || 'Administrative Office',
+  };
+}
+
+function mapTeacherRow(row) {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    teacherId: row.teacher_id,
+    name: row.name,
+    email: row.email,
+    department: row.department,
+    designation: row.designation || 'Assistant Professor',
+    subject: row.subject || '',
+    phone: row.phone || '',
+    qualification: row.qualification || '',
+    experience: row.experience || '',
+    joiningDate: row.joining_date || '',
+    address: row.address || '',
+    inviteSentAt: row.invite_sent_at || null,
+    inviteChannel: row.invite_channel || null,
+    createdAt: row.created_at || null,
+    updatedAt: row.updated_at || null,
+  };
+}
+
+function mapStudentRow(row) {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    registerNumber: row.register_number,
+    name: row.name,
+    email: row.email,
+    department: row.department,
+    year: Number(row.year) || 1,
+    section: row.section || 'A',
+    phone: row.phone || '',
+    gender: row.gender || 'Male',
+    dob: row.dob || '',
+    address: row.address || '',
+    marks: Array.isArray(row.marks) ? row.marks : [],
+    marksUpdatedAt: row.marks_updated_at || null,
+    inviteSentAt: row.invite_sent_at || null,
+    inviteChannel: row.invite_channel || null,
+    createdAt: row.created_at || null,
+    updatedAt: row.updated_at || null,
+  };
+}
+
+function mapReportRow(row) {
+  return {
+    id: row.id,
+    teacherId: row.teacher_id,
+    teacherUserId: row.teacher_user_id || null,
+    teacherName: row.teacher_name,
+    department: row.department,
+    reportDate: row.report_date,
+    tasksAssigned: Number(row.tasks_assigned) || 0,
+    tasksCompleted: Array.isArray(row.tasks_completed) ? row.tasks_completed : [],
+    pendingTasks: Array.isArray(row.pending_tasks) ? row.pending_tasks : [],
+    workDescription: row.work_description || '',
+    remarks: row.remarks || '',
+    createdAt: row.created_at || null,
+  };
+}
+
+function mapActivityRow(row) {
+  return {
+    id: row.id,
+    type: row.type,
+    title: row.title,
+    description: row.description,
+    department: row.department || '',
+    year: row.year ? Number(row.year) : null,
+    date: row.activity_date,
+    timestamp: row.created_at,
+    meta: row.meta || null,
+  };
+}
+
+function groupAttendanceRows(rows) {
+  const map = {};
+  for (const row of rows || []) {
+    const date = row.attendance_date;
+    const studentId = row.student_id;
+    const status = row.status;
+    const subject = (row.subject || '').trim();
+    if (!date || !studentId || !status) continue;
+    if (!map[date]) map[date] = {};
+    if (subject) {
+      const existing = map[date][studentId];
+      if (existing && typeof existing === 'object') {
+        existing[subject] = status;
+      } else {
+        map[date][studentId] = { [subject]: status };
+      }
+    } else {
+      map[date][studentId] = status;
+    }
   }
+  return map;
+}
+
+async function invokeAuthFunction(body, accessToken = null) {
+  if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
+  const headers = {};
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  }
+  const { data, error } = await supabase.functions.invoke('edutrack-auth', {
+    body,
+    headers,
+  });
+  if (error) {
+    let msg = error.message || 'Request failed.';
+    if (error.context) {
+      try {
+        const parsed = await error.context.json();
+        if (parsed?.error) msg = parsed.error;
+      } catch {
+        // Keep generic message
+      }
+    }
+    return { ok: false, error: msg };
+  }
+  if (data?.error) {
+    return { ok: false, error: data.error };
+  }
+  return { ok: true, ...data };
 }
 
 export function EduTrackProvider({ children }) {
-  const [data, setData] = useState(loadStoredData);
-  const [currentUser, setCurrentUser] = useState(loadStoredAuth);
+  const [college, setCollege] = useState(COLLEGE_INFO);
+  const [departments, setDepartments] = useState(INITIAL_DEPARTMENTS);
+  const [adminAccount, setAdminAccount] = useState(null);
+  const [teachers, setTeachers] = useState([]);
+  const [students, setStudents] = useState([]);
+  const [attendance, setAttendance] = useState({});
+  const [teacherReports, setTeacherReports] = useState([]);
+  const [activities, setActivities] = useState([]);
+
+  const [hasAdmin, setHasAdmin] = useState(true);
+  const [publicCampusStats, setPublicCampusStats] = useState({
+    departments_count: INITIAL_DEPARTMENTS.length,
+    teachers_count: 0,
+    students_count: 0,
+  });
+
+  const [session, setSession] = useState(null);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [dataError, setDataError] = useState(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState(() => new Date().toISOString());
   const [toast, setToast] = useState(null);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    } catch {
-      // Handle storage quota issues silently
-    }
-  }, [data]);
+  const realtimeDebounceRef = useRef(null);
 
   const showToast = useCallback((message, tone = 'success') => {
     setToast({ id: Date.now(), message, tone });
@@ -54,638 +205,879 @@ export function EduTrackProvider({ children }) {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 3200);
+    const timer = setTimeout(() => setToast(null), 3400);
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // Email-based authentication for Admin, Teacher, and Student
-  const loginWithEmail = useCallback(
-    (role, email, password, fullName = '') => {
-      const cleanInput = (email || '').trim().toLowerCase();
-      const cleanPass = (password || '').trim();
+  const clearDataError = useCallback(() => setDataError(null), []);
 
-      if (!cleanInput) {
-        return { ok: false, error: 'Please enter your email address.' };
+  // Load public (zero-PII) info for homepage & login screen
+  const fetchPublicMeta = useCallback(async () => {
+    if (!supabase) return;
+    try {
+      const [collegeRes, deptRes, hasAdminRes, statsRes] = await Promise.all([
+        supabase.from('colleges').select('*').eq('id', 'default').maybeSingle(),
+        supabase.from('departments').select('*').order('code', { ascending: true }),
+        supabase.rpc('has_any_admin'),
+        supabase.rpc('get_public_campus_stats'),
+      ]);
+
+      if (collegeRes.data) setCollege(mapCollegeRow(collegeRes.data));
+      if (deptRes.data && deptRes.data.length > 0) {
+        setDepartments(deptRes.data.map(mapDeptRow));
       }
-      if (role !== 'teacher' && role !== 'student' && !cleanInput.includes('@')) {
-        return { ok: false, error: 'Please enter a valid email address.' };
+      if (typeof hasAdminRes.data === 'boolean') {
+        setHasAdmin(hasAdminRes.data);
       }
-      if (!cleanPass || cleanPass.length < 4) {
-        return { ok: false, error: 'Password must be at least 4 characters.' };
+      if (statsRes.data && typeof statsRes.data === 'object') {
+        setPublicCampusStats({
+          departments_count: Number(statsRes.data.departments_count) || 0,
+          teachers_count: Number(statsRes.data.teachers_count) || 0,
+          students_count: Number(statsRes.data.students_count) || 0,
+        });
+      }
+    } catch (err) {
+      setDataError(err?.message || 'Unable to reach Supabase backend.');
+    }
+  }, []);
+
+  // Build normalized currentUser session object from Supabase auth session
+  const buildUserProfile = useCallback(async (authSession) => {
+    if (!supabase || !authSession?.user) {
+      setCurrentUser(null);
+      setAdminAccount(null);
+      setTeachers([]);
+      setStudents([]);
+      setAttendance({});
+      setTeacherReports([]);
+      setActivities([]);
+      return null;
+    }
+
+    const authUser = authSession.user;
+    const role = authUser.app_metadata?.role || '';
+
+    if (role === 'admin') {
+      const { data: adm } = await supabase
+        .from('admins')
+        .select('*')
+        .eq('user_id', authUser.id)
+        .maybeSingle();
+
+      const profile = {
+        role: 'admin',
+        id: adm?.id || 'ADM-001',
+        userId: authUser.id,
+        name: adm?.name || authUser.user_metadata?.name || 'Administrator',
+        email: adm?.email || authUser.email,
+        designation: adm?.designation || 'Administrator',
+      };
+      setAdminAccount(adm ? mapAdminRow(adm) : {
+        id: 'ADM-001',
+        userId: authUser.id,
+        name: profile.name,
+        email: profile.email,
+        designation: profile.designation,
+      });
+      setCurrentUser(profile);
+      return profile;
+    }
+
+    if (role === 'teacher') {
+      const { data: t } = await supabase
+        .from('teachers')
+        .select('*')
+        .eq('user_id', authUser.id)
+        .maybeSingle();
+
+      const profile = {
+        role: 'teacher',
+        id: t?.id || '',
+        userId: authUser.id,
+        teacherId: t?.teacher_id || '',
+        name: t?.name || authUser.user_metadata?.name || 'Teacher',
+        email: t?.email || authUser.email,
+        department: t?.department || '',
+        designation: t?.designation || 'Faculty',
+      };
+      setCurrentUser(profile);
+      return profile;
+    }
+
+    if (role === 'student') {
+      const { data: s } = await supabase
+        .from('students')
+        .select('*')
+        .eq('user_id', authUser.id)
+        .maybeSingle();
+
+      const profile = {
+        role: 'student',
+        id: s?.id || '',
+        userId: authUser.id,
+        registerNumber: s?.register_number || '',
+        name: s?.name || authUser.user_metadata?.name || 'Student',
+        email: s?.email || authUser.email,
+        department: s?.department || '',
+        year: Number(s?.year) || 1,
+        section: s?.section || 'A',
+      };
+      setCurrentUser(profile);
+      return profile;
+    }
+
+    setCurrentUser(null);
+    return null;
+  }, []);
+
+  // Load all RLS-scoped records for the authenticated user
+  const fetchAuthorizedData = useCallback(async (authSession, showSpinner = false) => {
+    if (!supabase || !authSession?.user) return;
+    if (showSpinner) setIsLoading(true);
+    setDataError(null);
+
+    try {
+      const role = authSession.user.app_metadata?.role || '';
+
+      const queries = [
+        supabase.from('colleges').select('*').eq('id', 'default').maybeSingle(),
+        supabase.from('departments').select('*').order('code', { ascending: true }),
+        supabase.from('students').select('*').order('created_at', { ascending: false }),
+        supabase.from('attendance').select('*').order('attendance_date', { ascending: false }),
+        supabase.rpc('get_public_campus_stats'),
+      ];
+
+      if (role === 'admin' || role === 'teacher') {
+        queries.push(
+          supabase.from('teachers').select('*').order('created_at', { ascending: false }),
+          supabase.from('teacher_reports').select('*').order('report_date', { ascending: false }),
+          supabase.from('activities').select('*').order('created_at', { ascending: false }).limit(MAX_ACTIVITIES)
+        );
       }
 
       if (role === 'admin') {
-        if (!data.adminAccount) {
-          // First-time setup: create the Admin account with any email ID
-          const derivedName =
-            fullName.trim() ||
-            cleanInput
-              .split('@')[0]
-              .replace(/[._-]+/g, ' ')
-              .replace(/\b\w/g, (c) => c.toUpperCase());
-          const newAdmin = {
-            id: 'ADM-001',
-            name: derivedName,
-            email: cleanInput,
-            password: cleanPass,
-            designation: 'Administrator',
-            phone: '',
-            office: 'Administrative Office',
-          };
-          const session = {
-            role: 'admin',
-            id: newAdmin.id,
-            name: newAdmin.name,
-            email: newAdmin.email,
-            designation: newAdmin.designation,
-          };
-          setData((prev) => ({ ...prev, adminAccount: newAdmin }));
-          setCurrentUser(session);
-          localStorage.setItem(AUTH_KEY, JSON.stringify(session));
-          showToast(`Welcome, ${newAdmin.name}. Your admin workspace is ready.`);
-          return { ok: true, user: session };
-        }
-
-        if (data.adminAccount.email.toLowerCase() !== cleanInput) {
-          return {
-            ok: false,
-            error: `No admin account matches "${cleanInput}". Registered admin email is ${data.adminAccount.email}.`,
-          };
-        }
-
-        if (data.adminAccount.password !== cleanPass) {
-          return {
-            ok: false,
-            error: `Incorrect password for admin account ${data.adminAccount.email}.`,
-          };
-        }
-
-        const session = {
-          role: 'admin',
-          id: data.adminAccount.id,
-          name: data.adminAccount.name,
-          email: data.adminAccount.email,
-          designation: data.adminAccount.designation,
-        };
-        setCurrentUser(session);
-        localStorage.setItem(AUTH_KEY, JSON.stringify(session));
-        return { ok: true, user: session };
-      }
-
-      if (role === 'teacher') {
-        if (data.teachers.length === 0) {
-          return {
-            ok: false,
-            error: 'No teacher accounts exist in this browser yet. Sign in as Admin to add teachers first.',
-          };
-        }
-        const teacherRecord = data.teachers.find(
-          (t) =>
-            t.email.toLowerCase() === cleanInput ||
-            t.teacherId.toLowerCase() === cleanInput
+        queries.push(
+          supabase.from('admins').select('*').eq('user_id', authSession.user.id).maybeSingle()
         );
-        if (!teacherRecord) {
-          return {
-            ok: false,
-            error: `No teacher found with "${cleanInput}" in this browser. Check the spelling in Admin → Teacher Management.`,
-          };
-        }
-        const expectedPass = (teacherRecord.password || 'teacher123').trim();
-        if (expectedPass !== cleanPass) {
-          return {
-            ok: false,
-            error: `Incorrect password for ${teacherRecord.email}. Sign in as Admin → Teacher Management and click Send Login (or View) to check or reset this password.`,
-          };
-        }
-        const session = {
-          role: 'teacher',
-          id: teacherRecord.id,
-          teacherId: teacherRecord.teacherId,
-          name: teacherRecord.name,
-          email: teacherRecord.email,
-          department: teacherRecord.department,
-          designation: teacherRecord.designation,
-        };
-        setCurrentUser(session);
-        localStorage.setItem(AUTH_KEY, JSON.stringify(session));
-        return { ok: true, user: session };
       }
 
-      if (role === 'student') {
-        if (data.students.length === 0) {
-          return {
-            ok: false,
-            error: 'No student accounts exist in this browser yet. Sign in as a Teacher to add students first.',
-          };
-        }
-        const studentRecord = data.students.find(
-          (s) =>
-            s.email.toLowerCase() === cleanInput ||
-            s.registerNumber.toLowerCase() === cleanInput
-        );
-        if (!studentRecord) {
-          return {
-            ok: false,
-            error: `No student found with "${cleanInput}" in this browser. Check the spelling in the Teacher Portal.`,
-          };
-        }
-        const expectedPass = (studentRecord.password || 'student123').trim();
-        if (expectedPass !== cleanPass) {
-          return {
-            ok: false,
-            error: `Incorrect password for ${studentRecord.email}. Sign in as a Teacher and click Send Login (or View) to check or update it.`,
-          };
-        }
-        const session = {
-          role: 'student',
-          id: studentRecord.id,
-          registerNumber: studentRecord.registerNumber,
-          name: studentRecord.name,
-          email: studentRecord.email,
-          department: studentRecord.department,
-          year: studentRecord.year,
-          section: studentRecord.section,
-        };
-        setCurrentUser(session);
-        localStorage.setItem(AUTH_KEY, JSON.stringify(session));
-        return { ok: true, user: session };
+      const results = await Promise.all(queries);
+      const [collegeRes, deptRes, studentRes, attRes, statsRes, teacherRes, reportRes, actRes, adminRes] = results;
+
+      const firstError =
+        collegeRes?.error ||
+        deptRes?.error ||
+        studentRes?.error ||
+        attRes?.error ||
+        teacherRes?.error ||
+        reportRes?.error ||
+        actRes?.error ||
+        adminRes?.error;
+
+      if (firstError) {
+        setDataError(firstError.message);
       }
 
-      return { ok: false, error: 'Unsupported role selected.' };
-    },
-    [data.adminAccount, data.teachers, data.students, showToast]
-  );
+      if (collegeRes?.data) setCollege(mapCollegeRow(collegeRes.data));
+      if (deptRes?.data) setDepartments(deptRes.data.map(mapDeptRow));
+      if (studentRes?.data) setStudents(studentRes.data.map(mapStudentRow));
+      if (attRes?.data) setAttendance(groupAttendanceRows(attRes.data));
+      if (statsRes?.data && typeof statsRes.data === 'object') {
+        setPublicCampusStats({
+          departments_count: Number(statsRes.data.departments_count) || 0,
+          teachers_count: Number(statsRes.data.teachers_count) || 0,
+          students_count: Number(statsRes.data.students_count) || 0,
+        });
+      }
+      if (teacherRes?.data) setTeachers(teacherRes.data.map(mapTeacherRow));
+      if (reportRes?.data) setTeacherReports(reportRes.data.map(mapReportRow));
+      if (actRes?.data) setActivities(actRes.data.map(mapActivityRow));
+      if (adminRes?.data) setAdminAccount(mapAdminRow(adminRes.data));
 
-  // Unified login: detects Admin, Teacher, or Student automatically from Email ID
-  const loginAutoByEmail = useCallback(
-    (email, password) => {
-      const cleanInput = (email || '').trim().toLowerCase();
+      setHasAdmin(true);
+      setLastSyncedAt(new Date().toISOString());
+    } catch (err) {
+      setDataError(err?.message || 'Failed to load data from Supabase.');
+    } finally {
+      if (showSpinner) setIsLoading(false);
+    }
+  }, []);
+
+  const refreshData = useCallback(async () => {
+    await fetchPublicMeta();
+    if (session) {
+      await fetchAuthorizedData(session, true);
+    }
+  }, [fetchPublicMeta, fetchAuthorizedData, session]);
+
+  // Initial boot: restore auth session & subscribe to auth state changes
+  useEffect(() => {
+    let active = true;
+    if (!supabase) {
+      setDataError('Supabase environment variables are missing. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.');
+      setAuthReady(true);
+      return;
+    }
+
+    (async () => {
+      await fetchPublicMeta();
+      const { data } = await supabase.auth.getSession();
+      if (!active) return;
+      const initialSession = data?.session || null;
+      setSession(initialSession);
+      if (initialSession) {
+        await buildUserProfile(initialSession);
+        await fetchAuthorizedData(initialSession, true);
+      }
+      if (active) setAuthReady(true);
+    })();
+
+    const { data: authSub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (!active) return;
+      setSession(nextSession);
+      if (nextSession) {
+        buildUserProfile(nextSession).then(() => {
+          fetchAuthorizedData(nextSession, false);
+        });
+      } else {
+        setCurrentUser(null);
+        setAdminAccount(null);
+        setTeachers([]);
+        setStudents([]);
+        setAttendance({});
+        setTeacherReports([]);
+        setActivities([]);
+        fetchPublicMeta();
+      }
+    });
+
+    return () => {
+      active = false;
+      authSub?.subscription?.unsubscribe();
+    };
+  }, [fetchPublicMeta, buildUserProfile, fetchAuthorizedData]);
+
+  // Real-time Postgres updates across devices and tabs
+  useEffect(() => {
+    if (!supabase || !session?.user) return;
+
+    const scheduleRefresh = () => {
+      if (realtimeDebounceRef.current) clearTimeout(realtimeDebounceRef.current);
+      realtimeDebounceRef.current = setTimeout(() => {
+        fetchAuthorizedData(session, false);
+      }, 250);
+    };
+
+    const channel = supabase
+      .channel(`edutrack-realtime-${session.user.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'departments' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'teachers' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'students' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'teacher_reports' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'activities' }, scheduleRefresh)
+      .subscribe();
+
+    return () => {
+      if (realtimeDebounceRef.current) clearTimeout(realtimeDebounceRef.current);
+      supabase.removeChannel(channel);
+    };
+  }, [session, fetchAuthorizedData]);
+
+  const logActivity = useCallback(async ({ type, title, description, department = '', year = null, date = '', meta = null }) => {
+    if (!supabase) return;
+    const entry = {
+      id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      type,
+      title,
+      description,
+      department: department || '',
+      year: year ? Number(year) : null,
+      activity_date: date || new Date().toISOString().slice(0, 10),
+      meta,
+    };
+    const { data: inserted } = await supabase.from('activities').insert(entry).select().maybeSingle();
+    if (inserted) {
+      setActivities((prev) => [mapActivityRow(inserted), ...prev].slice(0, MAX_ACTIVITIES));
+    }
+  }, []);
+
+  // Auth: Login with role check + first-time admin bootstrap
+  const loginWithEmail = useCallback(
+    async (role, emailOrId, password, fullName = '') => {
+      if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
+      const cleanInput = (emailOrId || '').trim();
       const cleanPass = (password || '').trim();
+
       if (!cleanInput) {
-        return { ok: false, error: 'Please enter your email address.' };
+        return { ok: false, error: 'Please enter your email address or ID.' };
       }
-      if (!cleanPass || cleanPass.length < 4) {
-        return { ok: false, error: 'Password must be at least 4 characters.' };
-      }
-
-      // 1. Exact password match checks (if same email is used for both Admin & Teacher, check Teacher tab hint too)
-      const adminMatchesEmail =
-        data.adminAccount &&
-        data.adminAccount.email.toLowerCase() === cleanInput;
-      const teacherRecord = data.teachers.find(
-        (t) =>
-          t.email.toLowerCase() === cleanInput ||
-          t.teacherId.toLowerCase() === cleanInput
-      );
-      const studentRecord = data.students.find(
-        (s) =>
-          s.email.toLowerCase() === cleanInput ||
-          s.registerNumber.toLowerCase() === cleanInput
-      );
-
-      if (adminMatchesEmail && data.adminAccount.password === cleanPass) {
-        return loginWithEmail('admin', email, password);
+      if (!cleanPass || cleanPass.length < 6) {
+        return { ok: false, error: 'Password must be at least 6 characters.' };
       }
 
-      if (
-        teacherRecord &&
-        (teacherRecord.password || 'teacher123').trim() === cleanPass
-      ) {
-        return loginWithEmail('teacher', email, password);
+      // First-time Admin setup when no admin exists yet
+      if ((role === 'admin' || role === 'auto') && !hasAdmin) {
+        if (!cleanInput.includes('@')) {
+          return { ok: false, error: 'Please enter a valid email address to create the Admin account.' };
+        }
+        const boot = await invokeAuthFunction({
+          action: 'bootstrap-admin',
+          email: cleanInput,
+          password: cleanPass,
+          name: fullName,
+        });
+        if (!boot.ok) return boot;
+
+        const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+          email: cleanInput.toLowerCase(),
+          password: cleanPass,
+        });
+        if (signInErr || !signInData?.session) {
+          return { ok: false, error: signInErr?.message || 'Admin created, please sign in manually.' };
+        }
+        setHasAdmin(true);
+        setSession(signInData.session);
+        const profile = await buildUserProfile(signInData.session);
+        await fetchAuthorizedData(signInData.session, true);
+        showToast(`Welcome, ${profile.name}. Your EduTrack Supabase workspace is ready.`);
+        return { ok: true, user: profile };
       }
 
-      if (
-        studentRecord &&
-        (studentRecord.password || 'student123').trim() === cleanPass
-      ) {
-        return loginWithEmail('student', email, password);
+      // Resolve Teacher ID / Register Number -> email via Edge Function
+      let resolvedEmail = cleanInput.toLowerCase();
+      if (!cleanInput.includes('@')) {
+        const res = await invokeAuthFunction({
+          action: 'resolve-login',
+          identifier: cleanInput,
+          role,
+        });
+        if (!res.ok) return res;
+        resolvedEmail = res.email;
       }
 
-      // 2. Give specific password-mismatch feedback when the email exists
-      if (teacherRecord) {
+      const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+        email: resolvedEmail,
+        password: cleanPass,
+      });
+
+      if (signInErr || !signInData?.session) {
+        return { ok: false, error: signInErr?.message || 'Invalid email or password.' };
+      }
+
+      const actualRole = signInData.session.user.app_metadata?.role || '';
+      if (role !== 'auto' && actualRole && actualRole !== role) {
+        await supabase.auth.signOut();
         return {
           ok: false,
-          error: `Incorrect password for teacher ${teacherRecord.email}. Sign in as Admin → Teacher Management to view or reset it.`,
-        };
-      }
-      if (studentRecord) {
-        return {
-          ok: false,
-          error: `Incorrect password for student ${studentRecord.email}. Sign in as a Teacher to view or reset it.`,
-        };
-      }
-      if (adminMatchesEmail) {
-        return {
-          ok: false,
-          error: `Incorrect password for admin account ${data.adminAccount.email}.`,
+          error: `This account is registered as "${actualRole}", not "${role}". Switch to the ${actualRole} tab or use "Any".`,
         };
       }
 
-      // 3. If no admin exists yet, create admin with the entered email ID
-      if (!data.adminAccount) {
-        return loginWithEmail('admin', email, password);
+      setSession(signInData.session);
+      const profile = await buildUserProfile(signInData.session);
+      await fetchAuthorizedData(signInData.session, true);
+      if (!profile) {
+        return { ok: false, error: 'Account role metadata is missing. Contact the administrator.' };
       }
-
-      return {
-        ok: false,
-        error: `No account found for "${cleanInput}" in this browser. If you added this teacher on another device, open the app on that same browser.`,
-      };
+      return { ok: true, user: profile };
     },
-    [data.adminAccount, data.teachers, data.students, loginWithEmail]
+    [hasAdmin, buildUserProfile, fetchAuthorizedData, showToast]
   );
 
-  const logout = useCallback(() => {
+  const loginAutoByEmail = useCallback(
+    async (emailOrId, password) => loginWithEmail('auto', emailOrId, password),
+    [loginWithEmail]
+  );
+
+  const logout = useCallback(async () => {
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+    setSession(null);
     setCurrentUser(null);
-    localStorage.setItem(AUTH_KEY, JSON.stringify(null));
+    setAdminAccount(null);
+    setTeachers([]);
+    setStudents([]);
+    setAttendance({});
+    setTeacherReports([]);
+    setActivities([]);
   }, []);
 
   const updateAdminProfile = useCallback(
-    (updates) => {
-      setData((prev) => {
-        const nextAdmin = {
-          ...(prev.adminAccount || {}),
-          ...updates,
-        };
-        if (currentUser?.role === 'admin') {
-          const nextSession = {
-            ...currentUser,
-            name: nextAdmin.name,
-            email: nextAdmin.email,
-            designation: nextAdmin.designation,
-          };
-          setCurrentUser(nextSession);
-          localStorage.setItem(AUTH_KEY, JSON.stringify(nextSession));
-        }
-        return {
-          ...prev,
-          adminAccount: nextAdmin,
-        };
-      });
+    async (updates) => {
+      if (!supabase || !currentUser?.userId) return { ok: false, error: 'Not signed in.' };
+      const { data, error } = await supabase
+        .from('admins')
+        .update({
+          name: updates.name,
+          designation: updates.designation,
+          phone: updates.phone || '',
+          office: updates.office || 'Administrative Office',
+        })
+        .eq('user_id', currentUser.userId)
+        .select()
+        .maybeSingle();
+
+      if (error) {
+        showToast(error.message, 'error');
+        return { ok: false, error: error.message };
+      }
+      if (data) {
+        const mapped = mapAdminRow(data);
+        setAdminAccount(mapped);
+        setCurrentUser((prev) => (prev ? { ...prev, name: mapped.name, designation: mapped.designation } : prev));
+      }
       showToast('Updated administrator profile.');
+      return { ok: true };
     },
     [currentUser, showToast]
   );
 
   // Students CRUD
   const addStudent = useCallback(
-    (payload) => {
-      const regUpper = payload.registerNumber.trim().toUpperCase();
-      const emailLower = payload.email.trim().toLowerCase();
-      if (data.students.some((s) => s.registerNumber.toUpperCase() === regUpper)) {
-        return { ok: false, error: `Register number ${regUpper} already exists.` };
-      }
-      if (data.students.some((s) => s.email.toLowerCase() === emailLower)) {
-        return { ok: false, error: `Email ID ${emailLower} is already registered to another student.` };
-      }
-      const newStudent = {
-        ...payload,
-        id: `s-${Date.now()}`,
-        registerNumber: regUpper,
-        email: emailLower,
-        year: Number(payload.year),
-        section: payload.section.trim().toUpperCase(),
-        password: (payload.password || '').trim() || 'student123',
-        marks: payload.marks || [],
+    async (payload) => {
+      if (!session?.access_token) return { ok: false, error: 'Please sign in first.' };
+      const res = await invokeAuthFunction(
+        { action: 'create-student', student: payload },
+        session.access_token
+      );
+      if (!res.ok) return res;
+
+      const mapped = {
+        ...mapStudentRow(res.student),
+        password: (payload.password || '').trim(),
       };
-      setData((prev) => ({
-        ...prev,
-        students: [newStudent, ...prev.students],
-      }));
-      showToast(`Added student ${newStudent.name}. Login email: ${newStudent.email}`);
-      return { ok: true, student: newStudent };
+      setStudents((prev) => [mapped, ...prev.filter((s) => s.id !== mapped.id)]);
+      await fetchAuthorizedData(session, false);
+      showToast(`Added student ${mapped.name}. Login email: ${mapped.email}`);
+      return { ok: true, student: mapped };
     },
-    [data.students, showToast]
+    [session, fetchAuthorizedData, showToast]
   );
 
   const updateStudent = useCallback(
-    (id, updates) => {
+    async (id, updates) => {
+      if (!supabase || !session?.access_token) return { ok: false, error: 'Please sign in first.' };
       const regUpper = updates.registerNumber.trim().toUpperCase();
       const emailLower = updates.email.trim().toLowerCase();
-      if (data.students.some((s) => s.id !== id && s.registerNumber.toUpperCase() === regUpper)) {
-        return { ok: false, error: `Register number ${regUpper} is already assigned to another student.` };
+
+      const { data, error } = await supabase
+        .from('students')
+        .update({
+          name: updates.name.trim(),
+          register_number: regUpper,
+          email: emailLower,
+          department: updates.department,
+          year: Number(updates.year),
+          section: updates.section.trim().toUpperCase(),
+          phone: updates.phone || '',
+          gender: updates.gender || 'Male',
+          dob: updates.dob || '',
+          address: updates.address || '',
+        })
+        .eq('id', id)
+        .select()
+        .maybeSingle();
+
+      if (error) return { ok: false, error: error.message };
+
+      // Optional password reset when explicitly entered (6+ chars)
+      if (updates.password && updates.password.trim().length >= 6 && updates.password !== 'student123') {
+        const pwRes = await invokeAuthFunction(
+          { action: 'update-user-password', targetType: 'student', targetId: id, password: updates.password.trim() },
+          session.access_token
+        );
+        if (!pwRes.ok) {
+          showToast(`Details saved, but password update failed: ${pwRes.error}`, 'error');
+        }
       }
-      if (data.students.some((s) => s.id !== id && s.email.toLowerCase() === emailLower)) {
-        return { ok: false, error: `Email ID ${emailLower} is already assigned to another student.` };
+
+      if (data) {
+        const mapped = mapStudentRow(data);
+        setStudents((prev) => prev.map((s) => (s.id === id ? mapped : s)));
       }
-      setData((prev) => ({
-        ...prev,
-        students: prev.students.map((s) =>
-          s.id === id
-            ? {
-                ...s,
-                ...updates,
-                registerNumber: regUpper,
-                email: emailLower,
-                year: Number(updates.year),
-                section: updates.section.trim().toUpperCase(),
-                password: (updates.password || '').trim() || s.password || 'student123',
-              }
-            : s
-        ),
-      }));
+      await logActivity({
+        type: 'student_updated',
+        title: 'Student details updated',
+        description: `Updated record for ${updates.name} (${regUpper})`,
+        department: updates.department,
+        year: Number(updates.year),
+        meta: { studentId: id },
+      });
       showToast(`Updated student record for ${updates.name}.`);
       return { ok: true };
     },
-    [data.students, showToast]
+    [session, logActivity, showToast]
   );
 
   const deleteStudent = useCallback(
-    (id) => {
-      const target = data.students.find((s) => s.id === id);
-      setData((prev) => {
-        const nextAttendance = {};
-        Object.keys(prev.attendance).forEach((date) => {
-          const dayMap = { ...prev.attendance[date] };
+    async (id) => {
+      if (!session?.access_token) return { ok: false, error: 'Please sign in first.' };
+      const target = students.find((s) => s.id === id);
+      const res = await invokeAuthFunction(
+        { action: 'delete-managed-user', targetType: 'student', targetId: id },
+        session.access_token
+      );
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        return res;
+      }
+      setStudents((prev) => prev.filter((s) => s.id !== id));
+      setAttendance((prev) => {
+        const next = {};
+        Object.keys(prev).forEach((date) => {
+          const dayMap = { ...prev[date] };
           delete dayMap[id];
-          if (Object.keys(dayMap).length > 0) {
-            nextAttendance[date] = dayMap;
-          }
+          if (Object.keys(dayMap).length > 0) next[date] = dayMap;
         });
-        return {
-          ...prev,
-          students: prev.students.filter((s) => s.id !== id),
-          attendance: nextAttendance,
-        };
+        return next;
       });
       showToast(`Deleted student ${target?.name || 'record'}.`);
+      return { ok: true };
     },
-    [data.students, showToast]
+    [session, students, showToast]
   );
 
   const updateStudentMarks = useCallback(
-    (studentId, marksList) => {
-      const target = data.students.find((s) => s.id === studentId);
-      setData((prev) => ({
-        ...prev,
-        students: prev.students.map((s) =>
-          s.id === studentId ? { ...s, marks: marksList } : s
-        ),
-      }));
+    async (studentId, marksList) => {
+      if (!supabase) return { ok: false, error: 'Supabase not configured.' };
+      const target = students.find((s) => s.id === studentId);
+      const nowISO = new Date().toISOString();
+      const { error } = await supabase
+        .from('students')
+        .update({ marks: marksList, marks_updated_at: nowISO })
+        .eq('id', studentId);
+
+      if (error) {
+        showToast(error.message, 'error');
+        return { ok: false, error: error.message };
+      }
+      setStudents((prev) =>
+        prev.map((s) => (s.id === studentId ? { ...s, marks: marksList, marksUpdatedAt: nowISO } : s))
+      );
+      await logActivity({
+        type: 'marks_entered',
+        title: 'Student marks updated',
+        description: `Saved ${marksList.length} subject${marksList.length === 1 ? '' : 's'} for ${target?.name || 'student'}${target?.registerNumber ? ` (${target.registerNumber})` : ''}`,
+        department: target?.department || '',
+        year: target?.year || null,
+        meta: { studentId },
+      });
       showToast(`Saved marks for ${target?.name || 'student'}.`);
       return { ok: true };
     },
-    [data.students, showToast]
+    [students, logActivity, showToast]
   );
 
-  const markStudentInviteSent = useCallback((id, channel) => {
-    setData((prev) => ({
-      ...prev,
-      students: prev.students.map((s) =>
-        s.id === id
-          ? {
-              ...s,
-              inviteSentAt: new Date().toISOString(),
-              inviteChannel: channel,
-            }
-          : s
-      ),
-    }));
+  const markStudentInviteSent = useCallback(async (id, channel) => {
+    if (!supabase) return;
+    const nowISO = new Date().toISOString();
+    await supabase.from('students').update({ invite_sent_at: nowISO, invite_channel: channel }).eq('id', id);
+    setStudents((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, inviteSentAt: nowISO, inviteChannel: channel } : s))
+    );
   }, []);
 
   // Teachers CRUD
   const addTeacher = useCallback(
-    (payload) => {
-      const tidUpper = payload.teacherId.trim().toUpperCase();
-      const emailLower = payload.email.trim().toLowerCase();
-      if (data.teachers.some((t) => t.teacherId.toUpperCase() === tidUpper)) {
-        return { ok: false, error: `Teacher ID ${tidUpper} already exists.` };
-      }
-      if (data.teachers.some((t) => t.email.toLowerCase() === emailLower)) {
-        return { ok: false, error: `Email ID ${emailLower} is already registered to another teacher.` };
-      }
-      const newTeacher = {
-        ...payload,
-        id: `t-${Date.now()}`,
-        teacherId: tidUpper,
-        email: emailLower,
-        password: (payload.password || '').trim() || 'teacher123',
+    async (payload) => {
+      if (!session?.access_token) return { ok: false, error: 'Please sign in first.' };
+      const res = await invokeAuthFunction(
+        { action: 'create-teacher', teacher: payload },
+        session.access_token
+      );
+      if (!res.ok) return res;
+
+      const mapped = {
+        ...mapTeacherRow(res.teacher),
+        password: (payload.password || '').trim(),
       };
-      setData((prev) => ({
-        ...prev,
-        teachers: [newTeacher, ...prev.teachers],
-      }));
-      showToast(`Added teacher ${newTeacher.name}. Login email: ${newTeacher.email}`);
-      return { ok: true, teacher: newTeacher };
+      setTeachers((prev) => [mapped, ...prev.filter((t) => t.id !== mapped.id)]);
+      await fetchAuthorizedData(session, false);
+      showToast(`Added teacher ${mapped.name}. Login email: ${mapped.email}`);
+      return { ok: true, teacher: mapped };
     },
-    [data.teachers, showToast]
+    [session, fetchAuthorizedData, showToast]
   );
 
   const updateTeacher = useCallback(
-    (id, updates) => {
+    async (id, updates) => {
+      if (!supabase || !session?.access_token) return { ok: false, error: 'Please sign in first.' };
       const tidUpper = updates.teacherId.trim().toUpperCase();
       const emailLower = updates.email.trim().toLowerCase();
-      if (data.teachers.some((t) => t.id !== id && t.teacherId.toUpperCase() === tidUpper)) {
-        return { ok: false, error: `Teacher ID ${tidUpper} is already in use.` };
+      const prevTeacher = teachers.find((t) => t.id === id);
+
+      const { data, error } = await supabase
+        .from('teachers')
+        .update({
+          teacher_id: tidUpper,
+          name: updates.name.trim(),
+          email: emailLower,
+          department: updates.department,
+          designation: updates.designation || 'Assistant Professor',
+          subject: updates.subject || '',
+          phone: updates.phone || '',
+          qualification: updates.qualification || '',
+          experience: updates.experience || '',
+          joining_date: updates.joiningDate || '',
+          address: updates.address || '',
+        })
+        .eq('id', id)
+        .select()
+        .maybeSingle();
+
+      if (error) return { ok: false, error: error.message };
+
+      if (updates.password && updates.password.trim().length >= 6 && updates.password !== 'teacher123') {
+        const pwRes = await invokeAuthFunction(
+          { action: 'update-user-password', targetType: 'teacher', targetId: id, password: updates.password.trim() },
+          session.access_token
+        );
+        if (!pwRes.ok) {
+          showToast(`Details saved, but password update failed: ${pwRes.error}`, 'error');
+        }
       }
-      if (data.teachers.some((t) => t.id !== id && t.email.toLowerCase() === emailLower)) {
-        return { ok: false, error: `Email ID ${emailLower} is already registered to another teacher.` };
+
+      if (prevTeacher && prevTeacher.teacherId) {
+        await supabase
+          .from('teacher_reports')
+          .update({
+            teacher_id: tidUpper,
+            teacher_name: updates.name.trim(),
+            department: updates.department,
+          })
+          .eq('teacher_id', prevTeacher.teacherId);
       }
-      setData((prev) => {
-        const previousTeacher = prev.teachers.find((t) => t.id === id);
-        return {
-          ...prev,
-          teachers: prev.teachers.map((t) =>
-            t.id === id
-              ? {
-                  ...t,
-                  ...updates,
-                  teacherId: tidUpper,
-                  email: emailLower,
-                  password: (updates.password || '').trim() || t.password || 'teacher123',
-                }
-              : t
-          ),
-          teacherReports: prev.teacherReports.map((r) =>
-            r.teacherId === previousTeacher?.teacherId
-              ? {
-                  ...r,
-                  teacherId: tidUpper,
-                  teacherName: updates.name,
-                  department: updates.department,
-                }
-              : r
-          ),
-        };
-      });
+
+      if (data) {
+        setTeachers((prev) => prev.map((t) => (t.id === id ? mapTeacherRow(data) : t)));
+      }
       showToast(`Updated faculty record for ${updates.name}.`);
       return { ok: true };
     },
-    [data.teachers, showToast]
+    [session, teachers, showToast]
   );
 
   const deleteTeacher = useCallback(
-    (id) => {
-      const target = data.teachers.find((t) => t.id === id);
-      setData((prev) => ({
-        ...prev,
-        teachers: prev.teachers.filter((t) => t.id !== id),
-      }));
+    async (id) => {
+      if (!session?.access_token) return { ok: false, error: 'Please sign in first.' };
+      const target = teachers.find((t) => t.id === id);
+      const res = await invokeAuthFunction(
+        { action: 'delete-managed-user', targetType: 'teacher', targetId: id },
+        session.access_token
+      );
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        return res;
+      }
+      setTeachers((prev) => prev.filter((t) => t.id !== id));
       showToast(`Removed faculty member ${target?.name || 'record'}.`);
+      return { ok: true };
     },
-    [data.teachers, showToast]
+    [session, teachers, showToast]
   );
 
-  const markTeacherInviteSent = useCallback((id, channel) => {
-    setData((prev) => ({
-      ...prev,
-      teachers: prev.teachers.map((t) =>
-        t.id === id
-          ? {
-              ...t,
-              inviteSentAt: new Date().toISOString(),
-              inviteChannel: channel,
-            }
-          : t
-      ),
-    }));
+  const markTeacherInviteSent = useCallback(async (id, channel) => {
+    if (!supabase) return;
+    const nowISO = new Date().toISOString();
+    await supabase.from('teachers').update({ invite_sent_at: nowISO, invite_channel: channel }).eq('id', id);
+    setTeachers((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, inviteSentAt: nowISO, inviteChannel: channel } : t))
+    );
   }, []);
 
   // Departments CRUD
   const addDepartment = useCallback(
-    (payload) => {
+    async (payload) => {
+      if (!supabase) return { ok: false, error: 'Supabase not configured.' };
       const codeUpper = payload.code.trim().toUpperCase();
-      if (data.departments.some((d) => d.code.toUpperCase() === codeUpper)) {
-        return { ok: false, error: `Department code ${codeUpper} already exists.` };
-      }
-      const newDept = {
-        ...payload,
+      const row = {
         id: `dept-${codeUpper.toLowerCase().replace(/[^a-z0-9]/g, '')}-${Date.now()}`,
         code: codeUpper,
+        name: payload.name.trim(),
+        hod: payload.hod || '',
+        block: payload.block || '',
         established: Number(payload.established) || new Date().getFullYear(),
         intake: Number(payload.intake) || 60,
+        email: payload.email || '',
+        description: payload.description || '',
       };
-      setData((prev) => ({
-        ...prev,
-        departments: [...prev.departments, newDept],
-      }));
-      showToast(`Created department ${newDept.name} (${newDept.code}).`);
-      return { ok: true, department: newDept };
+      const { data, error } = await supabase.from('departments').insert(row).select().single();
+      if (error) return { ok: false, error: error.message };
+      const mapped = mapDeptRow(data);
+      setDepartments((prev) => [...prev, mapped]);
+      showToast(`Created department ${mapped.name} (${mapped.code}).`);
+      return { ok: true, department: mapped };
     },
-    [data.departments, showToast]
+    [showToast]
   );
 
   const updateDepartment = useCallback(
-    (id, updates) => {
+    async (id, updates) => {
+      if (!supabase) return { ok: false, error: 'Supabase not configured.' };
       const codeUpper = updates.code.trim().toUpperCase();
-      const existing = data.departments.find((d) => d.id === id);
-      if (!existing) return { ok: false, error: 'Department not found.' };
-      if (data.departments.some((d) => d.id !== id && d.code.toUpperCase() === codeUpper)) {
-        return { ok: false, error: `Department code ${codeUpper} already exists.` };
+      const { data, error } = await supabase
+        .from('departments')
+        .update({
+          code: codeUpper,
+          name: updates.name.trim(),
+          hod: updates.hod || '',
+          block: updates.block || '',
+          established: Number(updates.established) || 2000,
+          intake: Number(updates.intake) || 60,
+          email: updates.email || '',
+          description: updates.description || '',
+        })
+        .eq('id', id)
+        .select()
+        .single();
+      if (error) return { ok: false, error: error.message };
+      if (data) {
+        setDepartments((prev) => prev.map((d) => (d.id === id ? mapDeptRow(data) : d)));
+        if (session) await fetchAuthorizedData(session, false);
       }
-      const oldCode = existing.code;
-      setData((prev) => ({
-        ...prev,
-        departments: prev.departments.map((d) =>
-          d.id === id
-            ? {
-                ...d,
-                ...updates,
-                code: codeUpper,
-                established: Number(updates.established) || d.established,
-                intake: Number(updates.intake) || d.intake,
-              }
-            : d
-        ),
-        students:
-          oldCode !== codeUpper
-            ? prev.students.map((s) =>
-                s.department === oldCode ? { ...s, department: codeUpper } : s
-              )
-            : prev.students,
-        teachers:
-          oldCode !== codeUpper
-            ? prev.teachers.map((t) =>
-                t.department === oldCode ? { ...t, department: codeUpper } : t
-              )
-            : prev.teachers,
-        teacherReports:
-          oldCode !== codeUpper
-            ? prev.teacherReports.map((r) =>
-                r.department === oldCode ? { ...r, department: codeUpper } : r
-              )
-            : prev.teacherReports,
-      }));
       showToast(`Updated department ${updates.name} (${codeUpper}).`);
       return { ok: true };
     },
-    [data.departments, showToast]
+    [session, fetchAuthorizedData, showToast]
   );
 
   const deleteDepartment = useCallback(
-    (id) => {
-      const target = data.departments.find((d) => d.id === id);
-      setData((prev) => ({
-        ...prev,
-        departments: prev.departments.filter((d) => d.id !== id),
-      }));
+    async (id) => {
+      if (!supabase) return;
+      const target = departments.find((d) => d.id === id);
+      const { error } = await supabase.from('departments').delete().eq('id', id);
+      if (error) {
+        showToast(error.message, 'error');
+        return;
+      }
+      setDepartments((prev) => prev.filter((d) => d.id !== id));
       showToast(`Deleted department ${target?.code || ''}.`);
     },
-    [data.departments, showToast]
+    [departments, showToast]
   );
 
   // Teacher Daily Reports CRUD
   const addTeacherReport = useCallback(
-    (payload) => {
+    async (payload) => {
+      if (!supabase || !currentUser?.userId) return { ok: false, error: 'Please sign in first.' };
       const completed = Array.isArray(payload.tasksCompleted)
         ? payload.tasksCompleted.filter((item) => item.trim() !== '')
         : [];
       const pending = Array.isArray(payload.pendingTasks)
         ? payload.pendingTasks.filter((item) => item.trim() !== '')
         : [];
-      const totalAssigned = Math.max(
-        Number(payload.tasksAssigned) || 0,
-        completed.length + pending.length
-      );
-      const newReport = {
-        ...payload,
+      const totalAssigned = Math.max(Number(payload.tasksAssigned) || 0, completed.length + pending.length);
+
+      const matchedTeacher = teachers.find((t) => t.teacherId === payload.teacherId);
+      const row = {
         id: `rep-${Date.now()}`,
-        tasksCompleted: completed,
-        pendingTasks: pending,
-        tasksAssigned: totalAssigned,
+        teacher_id: payload.teacherId,
+        teacher_user_id: matchedTeacher?.userId || currentUser.userId,
+        teacher_name: payload.teacherName,
+        department: payload.department,
+        report_date: payload.reportDate,
+        tasks_assigned: totalAssigned,
+        tasks_completed: completed,
+        pending_tasks: pending,
+        work_description: payload.workDescription || '',
+        remarks: payload.remarks || '',
       };
-      setData((prev) => ({
-        ...prev,
-        teacherReports: [newReport, ...prev.teacherReports],
-      }));
-      showToast(`Submitted daily work report for ${newReport.teacherName}.`);
-      return { ok: true, report: newReport };
+
+      const { data, error } = await supabase.from('teacher_reports').insert(row).select().single();
+      if (error) return { ok: false, error: error.message };
+      const mapped = mapReportRow(data);
+      setTeacherReports((prev) => [mapped, ...prev]);
+      await logActivity({
+        type: 'report_submitted',
+        title: 'Teacher daily report submitted',
+        description: `${mapped.teacherName} (${mapped.department}) logged ${completed.length} done, ${pending.length} pending`,
+        department: mapped.department,
+        date: mapped.reportDate,
+        meta: { reportId: mapped.id },
+      });
+      showToast(`Submitted daily work report for ${mapped.teacherName}.`);
+      return { ok: true, report: mapped };
     },
-    [showToast]
+    [currentUser, teachers, logActivity, showToast]
   );
 
   const deleteTeacherReport = useCallback(
-    (id) => {
-      setData((prev) => ({
-        ...prev,
-        teacherReports: prev.teacherReports.filter((r) => r.id !== id),
-      }));
+    async (id) => {
+      if (!supabase) return;
+      const { error } = await supabase.from('teacher_reports').delete().eq('id', id);
+      if (error) {
+        showToast(error.message, 'error');
+        return;
+      }
+      setTeacherReports((prev) => prev.filter((r) => r.id !== id));
       showToast('Deleted teacher daily report.');
     },
     [showToast]
   );
 
-  // Attendance batch save
+  // Attendance batch upsert
   const saveAttendanceBatch = useCallback(
-    (date, statusMap) => {
-      setData((prev) => ({
-        ...prev,
-        attendance: {
-          ...prev.attendance,
-          [date]: {
-            ...(prev.attendance[date] || {}),
-            ...statusMap,
-          },
-        },
+    async (date, statusMap) => {
+      if (!supabase || !currentUser?.userId) return { ok: false, error: 'Please sign in first.' };
+      const ids = Object.keys(statusMap || {});
+      if (ids.length === 0) return { ok: true };
+
+      const upsertRows = ids.map((sid) => ({
+        attendance_date: date,
+        student_id: sid,
+        status: statusMap[sid],
+        subject: '',
+        marked_by: currentUser.userId,
       }));
+
+      const { error } = await supabase
+        .from('attendance')
+        .upsert(upsertRows, { onConflict: 'attendance_date,student_id,subject' });
+
+      if (error) {
+        showToast(error.message, 'error');
+        return { ok: false, error: error.message };
+      }
+
+      setAttendance((prev) => ({
+        ...prev,
+        [date]: { ...(prev[date] || {}), ...statusMap },
+      }));
+
+      let present = 0;
+      let absent = 0;
+      let late = 0;
+      const involvedDepts = new Set();
+      ids.forEach((sid) => {
+        const st = statusMap[sid];
+        if (st === 'Present') present += 1;
+        else if (st === 'Late') late += 1;
+        else if (st === 'Absent') absent += 1;
+        const found = students.find((s) => s.id === sid);
+        if (found?.department) involvedDepts.add(found.department);
+      });
+      const deptLabel = involvedDepts.size === 1 ? Array.from(involvedDepts)[0] : '';
+
+      await logActivity({
+        type: 'attendance_marked',
+        title: 'Attendance marked',
+        description: `${date}: ${present + late} present${late > 0 ? ` (${late} late)` : ''}, ${absent} absent${deptLabel ? ` · ${deptLabel}` : ''}`,
+        department: deptLabel,
+        date,
+        meta: { count: ids.length, present: present + late, absent, late },
+      });
       showToast(`Saved attendance records for ${date}.`);
+      return { ok: true };
     },
-    [showToast]
+    [currentUser, students, logActivity, showToast]
   );
 
   const getStudentAttendanceStats = useCallback(
     (studentId, startDate = null, endDate = null) =>
-      computeStudentAttendance(studentId, data.attendance, startDate, endDate),
-    [data.attendance]
+      computeStudentAttendance(studentId, attendance, startDate, endDate),
+    [attendance]
   );
 
   const getDepartmentByIdOrCode = useCallback(
@@ -693,22 +1085,31 @@ export function EduTrackProvider({ children }) {
       if (!identifier) return null;
       const lower = identifier.toLowerCase();
       return (
-        data.departments.find(
-          (d) => d.id.toLowerCase() === lower || d.code.toLowerCase() === lower
-        ) || null
+        departments.find((d) => d.id.toLowerCase() === lower || d.code.toLowerCase() === lower) ||
+        null
       );
     },
-    [data.departments]
+    [departments]
   );
 
   const value = {
-    college: data.college,
-    adminAccount: data.adminAccount,
-    departments: data.departments,
-    teachers: data.teachers,
-    students: data.students,
-    attendance: data.attendance,
-    teacherReports: data.teacherReports,
+    college,
+    adminAccount,
+    hasAdmin,
+    publicCampusStats,
+    isSupabaseConnected: isSupabaseConfigured,
+    departments,
+    teachers,
+    students,
+    attendance,
+    teacherReports,
+    activities,
+    authReady,
+    isLoading,
+    dataError,
+    lastSyncedAt,
+    refreshData,
+    clearDataError,
     currentUser,
     toast,
     showToast,

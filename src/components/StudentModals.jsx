@@ -357,7 +357,7 @@ export function StudentFormModal({
     setError('');
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!form.name.trim() || !form.registerNumber.trim()) {
       setError('Student Name and Register Number are required.');
@@ -384,10 +384,10 @@ export function StudentFormModal({
     };
 
     const result = student
-      ? updateStudent(student.id, payload)
-      : addStudent(payload);
-    if (!result.ok) {
-      setError(result.error);
+      ? await updateStudent(student.id, payload)
+      : await addStudent(payload);
+    if (!result?.ok) {
+      setError(result?.error || 'Could not save student record.');
       return;
     }
     onClose();
