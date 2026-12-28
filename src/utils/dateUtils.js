@@ -26,6 +26,64 @@ export function getRecentWorkingDays(count = 20, endDate = new Date()) {
   return days;
 }
 
+export function getWorkingDaysEndingAt(endISO, count = 7) {
+  const parts = (endISO || getTodayISO()).split('-').map(Number);
+  const endDate =
+    parts.length === 3
+      ? new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0, 0)
+      : new Date();
+  return getRecentWorkingDays(count, endDate);
+}
+
+export function formatShortDayLabel(iso) {
+  if (!iso) return '';
+  const parts = iso.split('-').map(Number);
+  if (parts.length !== 3) return iso;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+}
+
+export function formatWeekdayShort(iso) {
+  if (!iso) return '';
+  const parts = iso.split('-').map(Number);
+  if (parts.length !== 3) return iso;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  return d.toLocaleDateString('en-IN', { weekday: 'short' });
+}
+
+export function formatRelativeTime(isoTimestamp) {
+  if (!isoTimestamp) return '';
+  const date = new Date(isoTimestamp);
+  if (Number.isNaN(date.getTime())) return formatReadableDate(isoTimestamp.slice(0, 10));
+  const diffMs = Date.now() - date.getTime();
+  const diffSec = Math.floor(diffMs / 1000);
+  if (diffSec < 45) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDays = Math.floor(diffHr / 24);
+  if (diffDays === 1) return 'Yesterday';
+  if (diffDays < 7) return `${diffDays}d ago`;
+  return formatReadableDate(toISODate(date));
+}
+
+export function dedupeStudents(students = []) {
+  const seenIds = new Set();
+  const seenRegs = new Set();
+  const unique = [];
+  for (const s of students) {
+    if (!s || !s.id) continue;
+    const regKey = (s.registerNumber || '').trim().toUpperCase();
+    if (seenIds.has(s.id)) continue;
+    if (regKey && seenRegs.has(regKey)) continue;
+    seenIds.add(s.id);
+    if (regKey) seenRegs.add(regKey);
+    unique.push(s);
+  }
+  return unique;
+}
+
 export function getCurrentMonthRange() {
   const now = new Date();
   const start = new Date(now.getFullYear(), now.getMonth(), 1);

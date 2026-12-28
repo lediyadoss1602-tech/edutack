@@ -208,7 +208,7 @@ export function TeacherReportFormModal({
     setter((prev) => (prev.length === 1 ? [''] : prev.filter((_, idx) => idx !== index)));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!activeTeacher) {
       setError('Please select a teacher.');
@@ -225,7 +225,7 @@ export function TeacherReportFormModal({
       return;
     }
 
-    addTeacherReport({
+    const res = await addTeacherReport({
       teacherId: activeTeacher.teacherId,
       teacherName: activeTeacher.name,
       department: activeTeacher.department,
@@ -236,6 +236,10 @@ export function TeacherReportFormModal({
       workDescription: workDescription.trim(),
       remarks: remarks.trim(),
     });
+    if (!res?.ok) {
+      setError(res?.error || 'Could not submit report.');
+      return;
+    }
     onClose();
   };
 

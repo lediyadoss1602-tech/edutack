@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Eye, EyeOff, Mail, Lock, User } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Mail, Lock, User } from 'lucide-react';
 import { useEduTrack } from '../context/EduTrackContext.jsx';
 import { CollegeCrest } from '../components/CollegeCrest.jsx';
 import { COLLEGE_INFO } from '../data/seedData.js';
@@ -9,9 +9,8 @@ export function LoginPage() {
   const {
     login,
     loginAutoByEmail,
-    adminAccount,
-    teachers,
-    students,
+    hasAdmin,
+    publicCampusStats,
   } = useEduTrack();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -22,6 +21,7 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     const qRole = searchParams.get('role');
@@ -34,25 +34,30 @@ export function LoginPage() {
     }
   }, [searchParams]);
 
-  const isFirstTimeAdminSetup = !adminAccount && (role === 'admin' || role === 'auto');
+  const isFirstTimeAdminSetup = !hasAdmin && (role === 'admin' || role === 'auto');
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setSubmitting(true);
 
-    const result =
-      role === 'auto'
-        ? loginAutoByEmail(email, password)
-        : login(role, email, password, fullName);
+    try {
+      const result =
+        role === 'auto'
+          ? await loginAutoByEmail(email, password)
+          : await login(role, email, password, fullName);
 
-    if (!result.ok) {
-      setError(result.error);
-      return;
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+
+      if (result.user.role === 'admin') navigate('/admin/dashboard/profile');
+      else if (result.user.role === 'teacher') navigate('/teacher/dashboard');
+      else navigate('/student/dashboard');
+    } finally {
+      setSubmitting(false);
     }
-
-    if (result.user.role === 'admin') navigate('/admin/dashboard/profile');
-    else if (result.user.role === 'teacher') navigate('/teacher/dashboard');
-    else navigate('/student/dashboard');
   };
 
   return (
@@ -98,13 +103,13 @@ export function LoginPage() {
           <div className="mt-8 grid max-w-md grid-cols-3 gap-6 border-t border-white/15 pt-6 text-white">
             <div>
               <div className="font-mono text-2xl font-semibold tabular-nums text-[#E8CFA0]">
-                {teachers.length}
+                {publicCampusStats.teachers_count}
               </div>
               <div className="mt-0.5 text-xs text-slate-300">Teachers</div>
             </div>
             <div>
               <div className="font-mono text-2xl font-semibold tabular-nums text-[#E8CFA0]">
-                {students.length}
+                {publicCampusStats.students_count}
               </div>
               <div className="mt-0.5 text-xs text-slate-300">Students</div>
             </div>
@@ -121,6 +126,14 @@ export function LoginPage() {
       {/* Right Sign-In Form */}
       <div className="flex min-h-screen flex-col items-center justify-center px-5 py-10 sm:px-8 lg:col-span-6 lg:px-14">
         <div className="w-full max-w-[440px]">
+          <Link
+            to="/"
+            className="mb-4 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 transition-colors hover:text-[#0F2137]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to EduTrack Website
+          </Link>
+
           <div className="mb-7 flex items-center gap-3 lg:hidden">
             <CollegeCrest className="h-9 w-9" variant="light" />
             <div>
@@ -236,7 +249,7 @@ export function LoginPage() {
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={
                       isFirstTimeAdminSetup
-                        ? 'Create a password (min 4 characters)'
+                        ? 'Create a password (min 6 characters)'
                         : 'Enter your password'
                     }
                     required
@@ -260,16 +273,21 @@ export function LoginPage() {
 
               <button
                 type="submit"
-                className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-[#0F2137] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#183251]"
+                disabled={submitting}
+                className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-[#0F2137] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#183251] disabled:opacity-60"
               >
-                {isFirstTimeAdminSetup ? 'Create Workspace & Sign In' : 'Sign In'}
+                {submitting
+                  ? 'Please wait...'
+                  : isFirstTimeAdminSetup
+                  ? 'Create Workspace & Sign In'
+                  : 'Sign In'}
                 <ArrowRight className="h-4 w-4" />
               </button>
             </form>
 
             {/* Helpful Dynamic Guidance */}
             <div className="mt-6 border-t border-slate-100 pt-4 text-xs leading-relaxed text-slate-500">
-              {role === 'teacher' && teachers.length === 0 ? (
+              {role === 'teacher' && publicCampusStats.teachers_count === 0 ? (
                 <p>
                   No teachers have been added yet. Switch to{' '}
                   <button
@@ -281,7 +299,7 @@ export function LoginPage() {
                   </button>{' '}
                   to create the workspace and add teachers with their email ID.
                 </p>
-              ) : role === 'student' && students.length === 0 ? (
+              ) : role === 'student' && publicCampusStats.students_count === 0 ? (
                 <p>
                   No students have been added yet. Switch to{' '}
                   <button
@@ -293,19 +311,15 @@ export function LoginPage() {
                   </button>{' '}
                   to sign in and enroll students with auto-generated login credentials.
                 </p>
-              ) : adminAccount ? (
+              ) : hasAdmin ? (
                 <p>
-                  Registered admin email:{' '}
-                  <span className="font-mono text-slate-700">
-                    {adminAccount.email}
-                  </span>
-                  . Teachers and students log in with the email ID assigned when
-                  they are added.
+                  Connected to <strong>Supabase</strong>. Sign in with your registered
+                  email ID (or Teacher ID / Register Number) and password.
                 </p>
               ) : (
                 <p>
-                  Once you set up the admin account, every teacher and student you
-                  add can log in directly using their email ID.
+                  First-time setup: create your Administrator account in Supabase.
+                  Every teacher and student you add will get instant login access.
                 </p>
               )}
             </div>

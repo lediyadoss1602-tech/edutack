@@ -86,5 +86,6 @@ export function getInitialStoreData() {
     students: [],
     attendance: {},
     teacherReports: [],
+    activities: [],
   };
 }
